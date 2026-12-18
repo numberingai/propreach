@@ -71,6 +71,15 @@ result = run_split(model_b, model_t, tok, recs_b, recs_t, event, policy)
 print(result.format_table())
 ```
 
+To save `recs_b` and `recs_t` as JSONL files for the command line:
+
+```python
+from propreach import write_responses_jsonl
+
+write_responses_jsonl("pred.jsonl", recs_b)
+write_responses_jsonl("succ.jsonl", recs_t)
+```
+
 Command line (from two JSONL files of stored responses):
 
 ```bash
@@ -83,6 +92,8 @@ propreach split \
   --window 128 \
   --output-json split.json
 ```
+
+The `--window` flag (alias `--cap`, and the `window` argument in `run_split`) sets the scoring window, counting the event over the first `N` token positions of each response (up to and including its first stop token); when omitted, every stored response position up to and including the first stop token is scored.
 
 See [examples/quickstart.py](examples/quickstart.py) for a complete runnable model-based script and [examples/reproduce_paper.md](examples/reproduce_paper.md) for instructions on reproducing the paper's tables from the OpenReview supplementary material.
 
@@ -119,7 +130,7 @@ All counts and differences are expected occurrences per response, with 95% centr
 
 | Quantity | Meaning |
 |---|---|
-| `c_B(B)`, `c_B(T)`, `c_T(B)`, `c_T(T)` | Teacher-forced expected count of model `B` or `T` on responses sampled from `B` or `T`. |
+| `c_B(B)`, `c_B(T)`, `c_T(B)`, `c_T(T)` | `c_M(S)` is model `M`'s teacher-forced expected count on the responses sampled from `S`. The subscript is the scoring model and the argument is whose responses are scored. |
 | `delta_gen` | Counted change `c_T(T) - c_B(B)`. |
 | `delta_prop` | Change in propensity at the successor's reference `c_T(T) - c_B(T)`. |
 | `delta_reach` | Change in reach at the successor's reference `c_B(T) - c_B(B)`. |
@@ -127,11 +138,11 @@ All counts and differences are expected occurrences per response, with 95% centr
 | `delta_reach^B` | Change in reach at the predecessor's reference `c_T(T) - c_T(B)`. Equal to the total indirect effect of Appendix B.1 of the paper. |
 | `p`, `p^B` | Propensity share `delta_prop / delta_gen` and `delta_prop^B / delta_gen` (omitted when `delta_gen`'s interval includes zero). |
 | `rho` | Predecessor-to-successor count ratio on the successor's responses `c_B(T) / c_T(T)`. |
-| Carrier label | `propensity-carried` if `p`'s interval lies above 0.5, `reach-carried` if below 0.5, `mixed` otherwise, and none if `delta_gen`'s interval includes zero. |
+| Carrier label | Assigned at each reference, from `p`'s interval and likewise from `p^B`'s: `propensity-carried` if the interval lies above 0.5, `reach-carried` if it lies below 0.5, `mixed` otherwise, and none if `delta_gen`'s interval includes zero. |
 
 ## Checks
 
-- `calibration_check`: Verifies each model's teacher-forced count on its own responses is within 0.1 of its sampled count (ratio in `[0.9, 1.1]`), and for word lists that the Spearman correlation across token ids is at least 0.95.
+- `calibration_check`: Verifies that, for each model, the ratio of its teacher-forced count to its sampled count on its own responses lies within 0.1 of 1 (in `[0.9, 1.1]`), and for word lists that the two counts rank the token ids at a Spearman correlation of at least 0.95.
 - `equal_rendering_check`: Verifies the rendered prompts behind all four counts match byte for byte (or match per model under the bare rendering).
 - `round_trip_check`: Re-encodes each stored response's text and reports responses whose token ids differ from the stored ids, counting trailing-stop-id mismatches separately.
 
