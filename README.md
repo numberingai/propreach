@@ -93,7 +93,7 @@ propreach split \
   --output-json split.json
 ```
 
-The `--window` flag (alias `--cap`, and the `window` argument in `run_split`) sets the scoring window, counting the event over the first `N` token positions of each response (up to and including its first stop token); when omitted, every stored response position up to and including the first stop token is scored.
+`--window 128` scores only the first 128 positions of each response, the same as the `window` argument of `run_split`. Without it, every stored position is scored, up to and including the first stop token.
 
 See [examples/quickstart.py](examples/quickstart.py) for a complete runnable model-based script and [examples/reproduce_paper.md](examples/reproduce_paper.md) for instructions on reproducing the paper's tables from the OpenReview supplementary material.
 
