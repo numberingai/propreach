@@ -8,9 +8,17 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 import torch
 
+from .checks import equal_rendering_check
 from .events import Event, FirstOccurrence, TokenSetEvent, Where
 from .io import ResponseRecord
 from .policy import PolicyConfig, apply_decoding_transform, truncated_support
+from .split import (
+    DEFAULT_N_DRAWS,
+    DEFAULT_SEED,
+    DEFAULT_STREAM,
+    SplitResult,
+    compute_split,
+)
 
 
 @dataclass(frozen=True)
@@ -348,3 +356,186 @@ def aggregate_by_prompt(
         totals[k] += float(item.expected_count)
         counts[k] += 1.0
     return ordered, totals, counts
+
+
+def _rebind_rendered_prompts(
+    records: Sequence[ResponseRecord],
+    prompt_map: Mapping[str, str],
+) -> list[ResponseRecord]:
+    out: list[ResponseRecord] = []
+    for rec in records:
+        if rec.prompt_id not in prompt_map:
+            raise ValueError(f"Prompt {rec.prompt_id!r} missing when pairing bare renderings.")
+        out.append(
+            ResponseRecord(
+                prompt_id=rec.prompt_id,
+                response_index=rec.response_index,
+                rendered_prompt=prompt_map[rec.prompt_id],
+                token_ids=list(rec.token_ids),
+                temperature=rec.temperature,
+                top_p=rec.top_p,
+                greedy=rec.greedy,
+                stop_ids=list(rec.stop_ids) if rec.stop_ids is not None else None,
+                prompt_token_ids=None,
+                text=rec.text,
+            )
+        )
+    return out
+
+
+def run_split(
+    predecessor: Any,
+    successor: Any,
+    tokenizer: Any,
+    predecessor_responses: Sequence[ResponseRecord],
+    successor_responses: Sequence[ResponseRecord],
+    event: Event | tuple[Event, Event],
+    policy: PolicyConfig | None = None,
+    *,
+    successor_tokenizer: Any | None = None,
+    successor_event: Event | None = None,
+    window: int | None = None,
+    stop_ids: Sequence[int] | None = None,
+    batch_size: int = 8,
+    device: str | torch.device | None = None,
+    bare: bool = False,
+    n_draws: int = DEFAULT_N_DRAWS,
+    seed: int = DEFAULT_SEED,
+    stream: int = DEFAULT_STREAM,
+    return_replicates: bool = False,
+) -> SplitResult:
+    """Run all four teacher-forced scorings, aggregate by prompt and compute the split.
+
+    Convenience wrapper around :func:`score_responses`, :func:`aggregate_by_prompt`
+    and :func:`propreach.split.compute_split`. Accepts either a single shared
+    tokenizer or one per model (as ``(pred_tokenizer, succ_tokenizer)`` or via
+    ``successor_tokenizer``).
+
+    Args:
+        predecessor: Predecessor causal language model ``B``.
+        successor: Successor causal language model ``T``.
+        tokenizer: Shared tokenizer, predecessor tokenizer (when
+            ``successor_tokenizer`` is given), or a 2-tuple
+            ``(predecessor_tokenizer, successor_tokenizer)``.
+        predecessor_responses: Stored responses sampled from ``B``.
+        successor_responses: Stored responses sampled from ``T``.
+        event: Behavioral event (or 2-tuple ``(event_b, event_t)``).
+        policy: Decoding policy override; if ``None``, each record's stored
+            decoding settings are used.
+        successor_tokenizer: Optional tokenizer for ``T`` when it differs from ``B``.
+        successor_event: Optional event for ``T`` when token ids differ from ``B``.
+        window: Optional scoring window in response tokens.
+        stop_ids: Optional stop token ids ending a response.
+        batch_size: Number of responses per forward pass.
+        device: Optional compute device override; defaults to each model's device.
+        bare: If True, pair each model with its own rendered prompts and apply
+            the bare-rendering check.
+        n_draws: Number of prompt-clustered bootstrap replicates (default 2,000).
+        seed: Bootstrap random seed (default 20270118).
+        stream: Bootstrap stream identifier (default 0).
+        return_replicates: If True, attach raw bootstrap arrays to the result.
+
+    Returns:
+        ``SplitResult`` matching :func:`propreach.split.compute_split`, with
+        counts and deltas in expected occurrences per response.
+    """
+    if successor_tokenizer is not None:
+        tok_b, tok_t = tokenizer, successor_tokenizer
+    elif isinstance(tokenizer, tuple) and len(tokenizer) == 2:
+        tok_b, tok_t = tokenizer
+    else:
+        tok_b = tok_t = tokenizer
+
+    if successor_event is not None:
+        if isinstance(event, tuple):
+            raise ValueError("Pass either a 2-tuple event or successor_event, not both.")
+        ev_b, ev_t = event, successor_event
+    elif isinstance(event, tuple) and len(event) == 2:
+        ev_b, ev_t = event
+    else:
+        ev_b = ev_t = event
+
+    if bare:
+        pred_prompts = {r.prompt_id: r.rendered_prompt for r in predecessor_responses}
+        succ_prompts = {r.prompt_id: r.rendered_prompt for r in successor_responses}
+        succ_for_pred = _rebind_rendered_prompts(successor_responses, pred_prompts)
+        pred_for_succ = _rebind_rendered_prompts(predecessor_responses, succ_prompts)
+    else:
+        succ_for_pred = successor_responses
+        pred_for_succ = predecessor_responses
+
+    rendering = equal_rendering_check(
+        predecessor_responses,
+        succ_for_pred,
+        pred_for_succ,
+        successor_responses,
+        bare=bare,
+    )
+    if not rendering.passed:
+        raise ValueError(
+            "Equal-rendering check failed:\n" + "\n".join(rendering.details[:10])
+        )
+
+    scored_bb = score_responses(
+        predecessor,
+        tok_b,
+        predecessor_responses,
+        ev_b,
+        policy=policy,
+        window=window,
+        stop_ids=stop_ids,
+        batch_size=batch_size,
+        device=device,
+    )
+    scored_bt = score_responses(
+        predecessor,
+        tok_b,
+        succ_for_pred,
+        ev_b,
+        policy=policy,
+        window=window,
+        stop_ids=stop_ids,
+        batch_size=batch_size,
+        device=device,
+    )
+    scored_tb = score_responses(
+        successor,
+        tok_t,
+        pred_for_succ,
+        ev_t,
+        policy=policy,
+        window=window,
+        stop_ids=stop_ids,
+        batch_size=batch_size,
+        device=device,
+    )
+    scored_tt = score_responses(
+        successor,
+        tok_t,
+        successor_responses,
+        ev_t,
+        policy=policy,
+        window=window,
+        stop_ids=stop_ids,
+        batch_size=batch_size,
+        device=device,
+    )
+
+    prompt_ids, bb_num, bb_den = aggregate_by_prompt(scored_bb)
+    _, bt_num, bt_den = aggregate_by_prompt(scored_bt, prompt_ids=prompt_ids)
+    _, tb_num, _ = aggregate_by_prompt(scored_tb, prompt_ids=prompt_ids)
+    _, tt_num, _ = aggregate_by_prompt(scored_tt, prompt_ids=prompt_ids)
+
+    return compute_split(
+        bb_num,
+        bt_num,
+        tb_num,
+        tt_num,
+        responses_per_prompt_b=bb_den,
+        responses_per_prompt_t=bt_den,
+        n_draws=n_draws,
+        seed=seed,
+        stream=stream,
+        return_replicates=return_replicates,
+    )
+

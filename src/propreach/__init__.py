@@ -21,7 +21,7 @@ from .events import (
 from .generate import generate_responses
 from .io import ResponseRecord, read_responses_jsonl, write_responses_jsonl
 from .policy import PolicyConfig, apply_decoding_transform, truncated_support
-from .scoring import ScoredResponse, aggregate_by_prompt, score_responses
+from .scoring import ScoredResponse, aggregate_by_prompt, run_split, score_responses
 from .split import (
     DEFAULT_N_DRAWS,
     DEFAULT_SEED,
@@ -62,6 +62,7 @@ __all__ = [
     "generate_responses",
     "read_responses_jsonl",
     "round_trip_check",
+    "run_split",
     "score_responses",
     "spearman_correlation",
     "truncated_support",
