@@ -1,6 +1,6 @@
 """Reproduction test for Figure 1 using stored per-prompt counts from the supplement.
 
-Fixture ``tests/fixtures/figure1_released_conn31.npz`` holds the exact per-prompt
+Fixture ``examples/data/figure1_released_conn31.npz`` holds the exact per-prompt
 teacher-forced expected counts (summed across 9 responses per prompt on 600
 model-written prompts, released format, first 384 tokens, 31 line-opening
 connectives) for Olmo-3-1025-7B to Olmo-3-7B-RL-Zero-Code, extracted from the
@@ -17,7 +17,9 @@ import pytest
 
 from propreach.split import compute_split
 
-FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "figure1_released_conn31.npz"
+FIXTURE_PATH = (
+    Path(__file__).resolve().parents[1] / "examples" / "data" / "figure1_released_conn31.npz"
+)
 
 
 def test_reproduce_figure1_olmo3_connectives() -> None:
