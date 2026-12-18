@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "propreach"
+version = "0.1.0"
+description = "Decompose post-training behavioral change into propensity and reach by teacher forcing."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Jihoo Lee", email = "numberingai@gmail.com" },
+]
+dependencies = [
+    "numpy",
+    "torch",
+    "transformers",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest",
+]
+
+[project.scripts]
+propreach = "propreach.cli:main"
+
+[project.urls]
+Repository = "https://github.com/numberingai/propreach"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

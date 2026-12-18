@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the accompanying paper."
+title: "What a Model Does Versus Where It Goes: Decomposing Post-Training Behavioral Change"
+type: software
+authors:
+  - family-names: "Lee"
+    given-names: "Jihoo"
+    affiliation: "Seoul National University"
+    email: "numberingai@gmail.com"
+repository-code: "https://github.com/numberingai/propreach"
+license: MIT
+preferred-citation:
+  type: conference-paper
+  title: "What a Model Does Versus Where It Goes: Decomposing Post-Training Behavioral Change"
+  authors:
+    - family-names: "Lee"
+      given-names: "Jihoo"
+  collection-title: "International Conference on Learning Representations (ICLR)"
+  year: 2027
